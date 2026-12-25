@@ -1,0 +1,13 @@
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+/
+  Cache-Control: public, max-age=86400
+/v-papku
+  Cache-Control: public, max-age=86400
+/v-papku-sw.js
+  Cache-Control: public, max-age=86400
+/sw.js
+  Cache-Control: public, max-age=86400

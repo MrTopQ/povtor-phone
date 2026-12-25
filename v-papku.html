@@ -1,0 +1,320 @@
+<!DOCTYPE html><html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-V45EVpHDhUjUNZPWxrG+1K6wec0xzLs7S94S3J068lU='; style-src 'sha256-rocqdFy9nSAO+nk/B+xBVMnfHXVkl6jZffGBdyLp/dw='; img-src data:; connect-src http:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Povtor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 176 176'%3E%3Crect x='8.8' y='8.8' width='158.4' height='158.4' rx='42.2' fill='%23ee4854'/%3E%3Cpath d='M83 52.3A36.1 36.1 0 1 1 53.3 78.1' fill='none' stroke='%230a0d0a' stroke-width='13.4'/%3E%3Cpath d='M85.3 68.8L80.7 35.7 61.2 55.3z' fill='%230a0d0a'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;background:radial-gradient(520px 420px at 82% 0,#f5cf6e2b,#0000),radial-gradient(520px 480px at 0 100%,#ff64741f,#0000),#050608;color:#f1f2f6;font:400 18px/26px system-ui,sans-serif;text-align:center}
+main{width:min(100%,380px)}
+img{width:88px;height:88px}
+h1{margin:26px 0 0;font-size:27px;line-height:34px;font-weight:700;text-wrap:balance;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+p{margin-top:18px;color:#a9aeb9;text-wrap:balance;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#hint{margin-top:26px;font-size:15px;line-height:21px;color:#7f8693}
+#bar{height:10px;margin-top:28px;border-radius:5px;background:#1c212a;overflow:hidden}
+#bar i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#f5cf6e,#ff6474);transform-origin:0 50%;transform:scaleX(0);transition:transform .3s linear}
+button{width:100%;min-height:60px;margin-top:30px;padding:10px 16px;border:0;border-radius:16px;background:linear-gradient(90deg,#f5cf6e,#ff6474);color:#17120a;font:600 20px/26px system-ui,sans-serif;overflow-wrap:anywhere;touch-action:manipulation}
+button+button{margin-top:12px}
+button:active{transform:scale(.98)}
+button:focus-visible{outline:3px solid #f1f2f6;outline-offset:3px}
+button.quiet{background:#1c212a;color:#f1f2f6}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){#bar i{transition:none}button:active{transform:none}}
+</style>
+</head>
+<body>
+<main>
+<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 176 176'%3E%3Crect x='8.8' y='8.8' width='158.4' height='158.4' rx='42.2' fill='%23ee4854'/%3E%3Cpath d='M83 52.3A36.1 36.1 0 1 1 53.3 78.1' fill='none' stroke='%230a0d0a' stroke-width='13.4'/%3E%3Cpath d='M85.3 68.8L80.7 35.7 61.2 55.3z' fill='%230a0d0a'/%3E%3C/svg%3E" alt="">
+<h1 id="title" role="status"></h1>
+<div id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden=""><i></i></div>
+<button id="go" hidden=""></button>
+<button id="other" class="quiet" hidden=""></button>
+<p id="line"></p>
+<p id="hint" hidden=""></p>
+</main>
+<script>
+'use strict';
+const SOURCE = '<!DOCTYPE html>' + document.documentElement.outerHTML;
+const RIGHT = { mode: 'readwrite' }, DRAWN_EVERY = 250, STAYS = 2000, HERE_EVERY = 20000, STUCK = 30000, LOST_AFTER = 30000, FIRST_WITHIN = 20000, LIST_WITHIN = 6000, AGAIN = 2000, PACE = 6000, MOST_NAME = 200, MOST_NAMED = 3;
+const HOME = /^(10\.\d+|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+$/, WORD = /^[\w-]{22}$/;
+const ASKS = { mode: 'cors', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', redirect: 'error' };
+const $ = id => document.getElementById(id), pause = time => new Promise(done => setTimeout(done, time));
+const filled = (text, ...parts) => parts.reduce((all, part) => all.replace('{}', () => part), text);
+class Ended extends Error { }
+class Gone extends Error { }
+function homeOf(address) {
+try {
+const home = new URL(address);
+return home.protocol === 'http:' && HOME.test(home.hostname) ? home.origin : '';
+} catch { return ''; }
+}
+function brought() {
+const given = new URLSearchParams(location.hash.slice(1));
+const came = given.has('word') ? Object.fromEntries(given) : history.state || {};
+history.replaceState(came, '', location.pathname);
+return { home: homeOf(came.home), word: WORD.test(came.word) ? came.word : '', lang: came.lang };
+}
+const { home, word, lang } = brought();
+const RU = lang ? lang === 'ru' : /^(ru|uk|be|kk)/i.test(navigator.language);
+const WORDS = RU ? {
+looks: 'Захожу на компьютер',
+where: 'Куда сохранить {}', choose: 'Выбрать папку', chooseLine: 'Создай в загрузках папку «Povtor», телефон её запомнит',
+refused: 'Папка не выбрана', refusedLine: 'Открой загрузки, создай папку «Povtor» и нажми «Использовать эту папку»',
+into: 'Сохранить в «{}»', intoLine: 'Браузер ещё раз спросит разрешение', moved: 'Компьютер теперь по адресу {}', another: 'Другая папка',
+gone: 'Папки «{}» больше нет', goneLine: 'Выбери другую, телефон её запомнит',
+goes: '{} из {}', seconds: '{}%, ещё {} с', minutes: '{}%, ещё {} мин', percent: '{}%', stay: 'Не закрывай страницу, пока идёт',
+allThere: 'Все {} в папке «{}»', allOnPhone: 'Все {} в телефоне', goesBack: 'Возвращаюсь к клипам',
+failed: 'Не дошло {} из {}', failedHint: 'Недостающее докачает страница клипов', more: '{} и ещё {}', ended: 'Их убрали на компьютере, или они уже на другом телефоне', unwritten: 'Телефон их не записал, проверь, есть ли на нём место', back: 'Вернуться к клипам',
+lost: 'Нет связи с компьютером', lostLine: 'Телефон должен быть в той же сети, что и компьютер', again: 'Ещё раз',
+alone: 'Эта страница кладёт файлы из Povtor в папку', aloneLine: 'Открой её с телефона, из Povtor',
+} : {
+looks: 'Going to the computer',
+where: 'Where to save {}', choose: 'Choose a folder', chooseLine: 'Make a folder «Povtor» in the downloads, the phone will remember it',
+refused: 'No folder is chosen', refusedLine: 'Open the downloads, make a folder «Povtor» there and press «Use this folder»',
+into: 'Save into «{}»', intoLine: 'The browser will ask for the permission once more', moved: 'The computer is at {} now', another: 'Another folder',
+gone: 'The folder «{}» is gone', goneLine: 'Choose another, the phone will remember it',
+goes: '{} of {}', seconds: '{}%, {} s left', minutes: '{}%, {} min left', percent: '{}%', stay: 'Keep this page open while it goes',
+allThere: 'All {} are in the folder «{}»', allOnPhone: 'All {} are on the phone', goesBack: 'Going back to the clips',
+failed: '{} of {} did not come', failedHint: 'The page of the clips brings what is missing', more: '{} and {} more', ended: 'They were put away on the computer, or another phone has them', unwritten: 'The phone did not write them, check whether it has room', back: 'Back to the clips',
+lost: 'No connection to the computer', lostLine: 'The phone must be in the same network as the computer', again: 'Once more',
+alone: 'This page puts files from Povtor into a folder', aloneLine: 'Open it on the phone, from Povtor',
+};
+const missed = new Set();
+let pack = null, place = null, isKept = false, written = 0, refusals = 0;
+function put(node, text) {
+if (node.textContent !== text) node.textContent = text;
+node.hidden = !text;
+}
+function show(title, line, buttons = [], hint = '') {
+put($('title'), title);
+put($('line'), line);
+put($('hint'), hint);
+$('bar').hidden = hint !== WORDS.stay;
+[$('go'), $('other')].forEach((button, at) => {
+const [text, act] = buttons[at] || ['', null];
+put(button, text);
+button.onclick = act;
+});
+}
+function goBack(told) {
+location.replace(home + '/#at=clips' + (told ? '.' + told : ''));
+}
+function base() {
+return new Promise((done, failed) => {
+const open = indexedDB.open('povtor-v-papku', 1);
+open.onupgradeneeded = () => open.result.createObjectStore('kept');
+open.onsuccess = () => done(open.result);
+open.onerror = () => failed(open.error);
+});
+}
+async function inBase(mode, act) {
+const opened = await base();
+try {
+return await new Promise((done, failed) => {
+const work = opened.transaction('kept', mode), asked = act(work.objectStore('kept'));
+work.oncomplete = () => done(asked.result);
+work.onerror = work.onabort = () => failed(work.error);
+});
+} finally { opened.close(); }
+}
+const keep = folder => inBase('readwrite', kept => kept.put({ folder, home }, 'folder')).then(() => { isKept = true; }, () => { isKept = false; });
+const kept = () => inBase('readonly', kept => kept.get('folder')).catch(() => null);
+async function list(within = LIST_WITHIN) {
+const answer = await fetch(`${home}/folder/${word}`, { ...ASKS, signal: AbortSignal.timeout(within) });
+if (answer.status !== 200) throw new Ended();
+const told = await answer.json();
+return { title: String(told.title), files: told.files.filter(file => WORD.test(file.id)).map(file => ({ id: file.id, name: String(file.name), bytes: Number(file.bytes) || 0, had: file.had === true && !missed.has(file.id) })) };
+}
+async function isNetworkRefused() {
+for (const name of ['local-network-access', 'local-network']) {
+try { if ((await navigator.permissions.query({ name })).state === 'denied') return true; } catch { }
+}
+return false;
+}
+async function begin() {
+show(WORDS.looks, '');
+try { pack = await list(FIRST_WITHIN); } catch (trouble) {
+if (trouble instanceof Ended) return goBack('links');
+return await isNetworkRefused() ? goBack('cannot') : lose();
+}
+if (!pack.files.some(file => !file.had)) return goBack('left');
+if (place) return save(place);
+const known = await kept();
+if (!known) return choose(filled(WORDS.where, pack.title), WORDS.chooseLine);
+const { folder } = known, isSame = known.home === home, right = await folder.queryPermission(RIGHT).catch(() => 'prompt');
+isKept = isSame;
+if (isSame && right === 'granted') return save(folder);
+show(filled(WORDS.where, pack.title), isSame ? WORDS.intoLine : filled(WORDS.moved, new URL(home).hostname), [[filled(WORDS.into, folder.name), () => enter(folder)], [WORDS.another, pick]]);
+}
+function choose(title, line) {
+show(title, line, [[WORDS.choose, pick], ...(refusals ? [[WORDS.back, () => goBack('left')]] : [])]);
+}
+function lose() {
+show(WORDS.lost, WORDS.lostLine, [[WORDS.again, begin], [WORDS.back, () => goBack('links')]]);
+}
+function refuse() {
+refusals += 1;
+if (refusals > 1) goBack('left');
+else choose(WORDS.refused, WORDS.refusedLine);
+}
+async function pick() {
+let folder;
+try { folder = await window.showDirectoryPicker({ id: 'povtor', startIn: 'downloads', ...RIGHT }); } catch { return refuse(); }
+await keep(folder);
+save(folder);
+}
+async function enter(folder) {
+let right = 'denied';
+try { right = await folder.requestPermission(RIGHT); } catch { }
+if (right !== 'granted') return refuse();
+await keep(folder);
+save(folder);
+}
+function split(name) {
+const [, stem, ending = ''] = /^(.*?)(\.[^.]*)?$/s.exec(name);
+return [stem, ending];
+}
+function safe(name) {
+const plain = name.replace(/[/\\:*?"<>|\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/^[.\s]+|[.\s]+$/g, '');
+const [stem, ending] = split(plain), signs = [...stem], weight = text => new TextEncoder().encode(text).length;
+while (signs.length && weight(signs.join('') + ending) > MOST_NAME) signs.pop();
+return signs.length && weight(ending) < MOST_NAME ? signs.join('').trimEnd() + ending : 'Povtor';
+}
+async function isTaken(folder, name) {
+try { return (await (await folder.getFileHandle(name)).getFile()).size > 0; } catch (trouble) {
+if (trouble.name === 'NotFoundError') return false;
+if (trouble.name === 'TypeMismatchError') return true;
+throw trouble;
+}
+}
+async function freeName(folder, name) {
+const [stem, ending] = split(name);
+let free = name;
+for (let turn = 2; await isTaken(folder, free); turn++) free = `${stem} (${turn})${ending}`;
+return free;
+}
+function pacer() {
+const seen = [];
+let shown = null, shownAt = 0;
+return (over, all) => {
+const now = Date.now();
+seen.push([now, over]);
+while (seen.length > 2 && now - seen[0][0] > PACE) seen.shift();
+const [at, from] = seen[0], speed = (over - from) / Math.max(now - at, 1);
+if (now - at < 1200 || speed <= 0) return shown;
+const left = Math.max(1, Math.ceil((all - over) / speed / 1000)), counted = shown === null ? left : Math.max(1, shown - Math.round((now - shownAt) / 1000));
+if (shown === null || Math.abs(left - counted) > Math.max(2, counted * .25)) [shown, shownAt] = [left, now];
+else if (counted !== shown) [shown, shownAt] = [counted, now];
+return shown;
+};
+}
+function draw(run) {
+const percent = Math.floor(100 * Math.min(1, run.over / Math.max(run.bytes, 1))), left = run.pace(run.over, run.bytes);
+const line = left === null || percent > 99 ? filled(WORDS.percent, percent) : left < 60 ? filled(WORDS.seconds, percent, left) : filled(WORDS.minutes, percent, Math.round(left / 60));
+show(filled(WORDS.goes, run.at, run.all), line, [], WORDS.stay);
+$('bar').setAttribute('aria-valuenow', percent);
+$('bar').firstElementChild.style.transform = `scaleX(${percent / 100})`;
+}
+async function bring(run, folder, file) {
+const stop = new AbortController(), before = run.over;
+let made = '', moved = Date.now(), bytes = file.bytes;
+const watch = setInterval(() => { if (!document.hidden && run.over - before < bytes && Date.now() - moved > STUCK) stop.abort(); }, AGAIN);
+try {
+const name = await freeName(folder, safe(file.name)), came = await fetch(`${home}/folder/${word}/${file.id}`, { ...ASKS, signal: stop.signal });
+if (came.status !== 200) throw new Ended();
+bytes = Number(came.headers.get('Content-Length')) || bytes;
+const into = await folder.getFileHandle(name, { create: true }).catch(trouble => { throw trouble.name === 'NotFoundError' ? new Gone() : trouble; });
+made = into.name;
+const counts = new TransformStream({ transform(part, on) { moved = Date.now(); run.over += part.length; on.enqueue(part); } });
+await came.body.pipeThrough(counts).pipeTo(await into.createWritable());
+if ((await into.getFile()).size !== bytes) throw new Error('short');
+run.over = before + file.bytes;
+} catch (trouble) {
+run.over = before;
+stop.abort();
+if (made) await folder.removeEntry(made).catch(() => { });
+throw trouble;
+} finally { clearInterval(watch); }
+}
+async function stands() {
+for (const since = Date.now(); Date.now() - since < LOST_AFTER; await pause(AGAIN)) {
+try { await list(); return 'stands'; } catch (trouble) { if (trouble instanceof Ended) return 'ended'; }
+}
+return 'lost';
+}
+async function bringEach(run, folder, files) {
+const failed = [];
+for (const [at, file] of files.entries()) {
+run.at = run.had + failed.length + 1;
+try {
+await bring(run, folder, file);
+run.had += 1;
+written += 1;
+missed.delete(file.id);
+file.had = true;
+} catch (trouble) {
+failed.push(file);
+missed.add(file.id);
+run.unwritten ||= trouble instanceof DOMException && trouble.name !== 'AbortError';
+run.state = trouble instanceof Gone ? 'gone' : await stands();
+if (run.state !== 'stands') return [...failed, ...files.slice(at + 1)];
+}
+}
+return failed;
+}
+async function save(folder) {
+place = folder;
+const waits = pack.files.filter(file => !file.had), sum = files => files.reduce((all, file) => all + file.bytes, 0);
+const run = { had: pack.files.length - waits.length, at: 1, all: pack.files.length, over: sum(pack.files) - sum(waits), bytes: sum(pack.files), pace: pacer(), state: 'stands' };
+const drawn = setInterval(() => draw(run), DRAWN_EVERY), here = setInterval(() => list().catch(() => { }), HERE_EVERY);
+const awake = () => { if (!document.hidden && navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => { }); };
+run.at = run.had + 1;
+draw(run);
+awake();
+document.addEventListener('visibilitychange', awake);
+let failed = await bringEach(run, folder, waits);
+if (failed.length && run.state === 'stands') {
+run.unwritten = false;
+failed = await bringEach(run, folder, failed);
+}
+[drawn, here].forEach(clearInterval);
+document.removeEventListener('visibilitychange', awake);
+end(run, folder, failed);
+}
+function end(run, folder, failed) {
+if (!failed.length) {
+show(filled(written === run.all ? WORDS.allThere : WORDS.allOnPhone, run.all, folder.name), WORDS.goesBack);
+return setTimeout(() => goBack(isKept ? '' : 'once'), STAYS);
+}
+if (run.state === 'lost') return lose();
+if (run.state === 'gone') {
+place = null;
+return choose(filled(WORDS.gone, folder.name), WORDS.goneLine);
+}
+const names = failed.slice(0, MOST_NAMED).map(file => file.name).join(', '), more = failed.length - MOST_NAMED;
+const hint = run.unwritten ? WORDS.unwritten : run.state === 'ended' ? WORDS.ended : WORDS.failedHint;
+show(filled(WORDS.failed, failed.length, run.all), more > 0 ? filled(WORDS.more, names, more) : names, [[WORDS.back, () => goBack('links')]], hint);
+}
+function onlyHome() {
+const rule = document.createElement('meta');
+rule.httpEquiv = 'Content-Security-Policy';
+rule.content = 'connect-src ' + home;
+document.head.append(rule);
+}
+async function keepPage() {
+if (!navigator.serviceWorker.controller) await (await caches.open('v-papku-brought')).put('v-papku', new Response(SOURCE));
+return navigator.serviceWorker.register('v-papku-sw.js', { scope: './v-papku', updateViaCache: 'all' });
+}
+document.documentElement.lang = RU ? 'ru' : 'en';
+if (!home || !word) show(WORDS.alone, WORDS.aloneLine);
+else {
+onlyHome();
+if ('serviceWorker' in navigator) keepPage().catch(() => { });
+if ('showDirectoryPicker' in window) begin();
+else goBack('cannot');
+}
+</script></body></html>

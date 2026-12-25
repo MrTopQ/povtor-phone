@@ -1,13 +1,11 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
+<!DOCTYPE html><html lang="ru"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JYmarYtG92bTKOWWIoJnKj9M4cle8RM8/UW/Z+ztpvY='; style-src 'sha256-h1mTl5vwl3QcVRuZCcu/t0WsUBqteZvE5Oc2vU+Eb5g='; img-src data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>Povtor</title>
-<link rel="icon" href="icon.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 176 176'%3E%3Crect x='8.8' y='8.8' width='158.4' height='158.4' rx='42.2' fill='%23ee4854'/%3E%3Cpath d='M83 52.3A36.1 36.1 0 1 1 53.3 78.1' fill='none' stroke='%230a0d0a' stroke-width='13.4'/%3E%3Cpath d='M85.3 68.8L80.7 35.7 61.2 55.3z' fill='%230a0d0a'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box;margin:0}
@@ -25,11 +23,86 @@ button.quiet{background:#1c212a;color:#f1f2f6}
 </head>
 <body>
 <main>
-<img src="icon.png" alt="">
+<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 176 176'%3E%3Crect x='8.8' y='8.8' width='158.4' height='158.4' rx='42.2' fill='%23ee4854'/%3E%3Cpath d='M83 52.3A36.1 36.1 0 1 1 53.3 78.1' fill='none' stroke='%230a0d0a' stroke-width='13.4'/%3E%3Cpath d='M85.3 68.8L80.7 35.7 61.2 55.3z' fill='%230a0d0a'/%3E%3C/svg%3E" alt="">
 <h1 id="title"></h1>
 <p id="line" role="status"></p>
-<button id="go" hidden></button>
+<button id="go" hidden=""></button>
 </main>
-<script src="page.js"></script>
-</body>
-</html>
+<script>
+'use strict';
+const RU = /^(ru|uk|be|kk)/i.test(navigator.language);
+const WORDS = RU ? {
+ask: 'Разреши сообщения, и вернёшься к клипам', askLine: 'Povtor напишет, когда с компьютера придут клипы, даже если браузер закрыт', go: 'Разрешить',
+waits: 'Включаю', waitsLine: 'ещё пара секунд',
+no: 'Сообщения запрещены', noLine: 'Нажми на значок слева от адреса, открой разрешения и включи уведомления', back: 'Вернуться к клипам',
+cannot: 'Этот браузер так не умеет', cannotLine: 'Клипы будут приходить как раньше, на страницу Povtor',
+failed: 'Не вышло', failedLine: 'Проверь интернет на телефоне и попробуй ещё раз', again: 'Ещё раз',
+alone: 'Эта страница включает уведомления Povtor', aloneLine: 'Открой её с телефона, из Povtor',
+} : {
+ask: 'Allow messages and go back to the clips', askLine: 'Povtor writes when clips come from the computer, also while the browser is closed', go: 'Allow',
+waits: 'Switching on', waitsLine: 'a couple of seconds more',
+no: 'Messages are blocked', noLine: 'Press the sign left of the address, open the permissions and allow notifications', back: 'Back to the clips',
+cannot: 'This browser cannot do it', cannotLine: 'Clips will come as before, onto the page of Povtor',
+failed: 'It did not work', failedLine: 'Check the internet of the phone and try again', again: 'Once more',
+alone: 'This page switches on the messages of Povtor', aloneLine: 'Open it on the phone, from Povtor',
+};
+const HOME = /^(10\.\d+|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+$/;
+const $ = id => document.getElementById(id);
+const given = new URLSearchParams(location.hash.slice(1));
+function homeOf(address) {
+try {
+const home = new URL(address);
+return home.protocol === 'http:' && HOME.test(home.hostname) ? home.origin : '';
+} catch { return ''; }
+}
+const home = homeOf(given.get('home')), key = given.get('key') || '', computer = given.get('pc') || '';
+function say(title, line, button, act) {
+$('title').textContent = title;
+$('line').textContent = line;
+$('go').hidden = !button;
+$('go').textContent = button || '';
+$('go').classList.toggle('quiet', button === WORDS.back);
+$('go').onclick = act || null;
+}
+function goBack(told) {
+location.replace(home + '/#push=' + told);
+}
+function awake(registration) {
+const worker = registration.active || registration.waiting || registration.installing;
+if (worker.state === 'activated') return Promise.resolve();
+return new Promise((done, failed) => worker.addEventListener('statechange', () => {
+if (worker.state === 'activated') done();
+if (worker.state === 'redundant') failed(new Error('redundant'));
+}));
+}
+function bytes(text) {
+return Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), sign => sign.charCodeAt(0));
+}
+async function subscribed() {
+const registration = await navigator.serviceWorker.register('sw.js', { scope: './to/' + computer + '/' });
+await awake(registration);
+const before = await registration.pushManager.getSubscription();
+if (before) await before.unsubscribe();
+return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) });
+}
+async function allow() {
+const answer = await Notification.requestPermission();
+if (answer === 'denied') return blocked();
+if (answer !== 'granted') return;
+say(WORDS.waits, WORDS.waitsLine);
+try {
+const told = btoa(JSON.stringify(await subscribed()));
+goBack(told.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+} catch {
+say(WORDS.failed, WORDS.failedLine, WORDS.again, allow);
+}
+}
+function blocked() {
+say(WORDS.no, WORDS.noLine, WORDS.back, () => goBack('no'));
+}
+document.documentElement.lang = RU ? 'ru' : 'en';
+if (!home || !/^[\w-]{80,100}$/.test(key) || !/^[\w-]{4,40}$/.test(computer)) say(WORDS.alone, WORDS.aloneLine);
+else if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) say(WORDS.cannot, WORDS.cannotLine, WORDS.back, () => goBack('no'));
+else if (Notification.permission === 'denied') blocked();
+else say(WORDS.ask, WORDS.askLine, WORDS.go, allow);
+</script></body></html>
